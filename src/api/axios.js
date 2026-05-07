@@ -3,20 +3,17 @@ import axios from 'axios';
 import { BASE_URL } from './config';
 
 const api = axios.create({
-  baseURL: BASE_URL,
-  timeout: 10000,
+    baseURL: 'http://localhost:8080', // 确保与后端端口一致
 });
 
-api.interceptors.request.use(
-  async (config) => {
+// 请求拦截器：自动注入 Token
+api.interceptors.request.use(async (config) => {
     const token = await AsyncStorage.getItem('token');
     if (token) {
-      config.headers.Authorization = `Bearer ${token}`;
+        config.headers.Authorization = `Bearer ${token}`;
     }
     return config;
-  },
-  (error) => Promise.reject(error)
-);
+});
 
 api.interceptors.response.use(
   (response) => response,

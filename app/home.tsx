@@ -1,50 +1,34 @@
-import React from 'react';
-import { StyleSheet, View } from 'react-native';
-import { Button, Text } from 'react-native-paper';
-import useAuthStore from '../src/store/authStore';
+import React, { useEffect, useState } from 'react';
+import { ScrollView, StyleSheet, View } from 'react-native';
+import { Card, Title, Paragraph, Text } from 'react-native-paper';
+import api from '../src/api/axios';
 
 export default function HomeScreen() {
-  const { userInfo, logout } = useAuthStore();
+    const [hotBooks, setHotBooks] = useState([]);
 
-  const handleLogout = () => {
-    logout();
-  };
+    useEffect(() => {
+        // 获取热门排行
+        api.get('/api/books/hot').then(res => setHotBooks(res.data));
+    }, []);
 
-  return (
-    <View style={styles.container}>
-      {userInfo && (
-        <View style={styles.card}>
-          <Text style={styles.text}>登录成功！</Text>
-          <Text>{userInfo.name} 同学，欢迎使用图书借阅系统</Text>
-          <Text>学号：{userInfo.studentId}</Text>
-          <Text>借阅证状态：{userInfo.cardStatus}</Text>
-        </View>
-      )}
-      <Button mode="contained" onPress={handleLogout} style={styles.button}>
-        退出登录
-      </Button>
-    </View>
-  );
+    return (
+        <ScrollView style={styles.container}>
+            <Title style={styles.header}>🔥 热门借阅排行</Title>
+            {hotBooks.map((book: any) => (
+                <Card key={book.id} style={styles.card}>
+                    <Card.Content>
+                        <Title>{book.title}</Title>
+                        <Paragraph>作者：{book.author} | 分类：{book.category}</Paragraph>
+                        <Text style={{color: 'green'}}>剩余库存：{book.available}</Text>
+                    </Card.Content>
+                </Card>
+            ))}
+        </ScrollView>
+    );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: '#fff',
-    padding: 20,
-  },
-  card: {
-    alignItems: 'center',
-    marginBottom: 30,
-  },
-  text: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    marginBottom: 10,
-  },
-  button: {
-    width: 200,
-  },
+    container: { flex: 1, padding: 10 },
+    header: { marginVertical: 20, textAlign: 'center' },
+    card: { marginBottom: 10 }
 });
