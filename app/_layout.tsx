@@ -1,9 +1,9 @@
-import { Stack, useRouter, usePathname } from 'expo-router'; // 改用 usePathname
-import { MD3LightTheme, PaperProvider } from 'react-native-paper';
-import { useEffect } from 'react';
+import { Stack, useRouter, usePathname, useRootNavigationState } from 'expo-router';
+import { MD3LightTheme, PaperProvider, ActivityIndicator } from 'react-native-paper';
+import { useEffect, useState } from 'react';
+import { View } from 'react-native';
 import useAuthStore from '../src/store/authStore';
 
-// 统一样式：深蓝色调
 const theme = {
     ...MD3LightTheme,
     colors: {
@@ -15,22 +15,62 @@ const theme = {
 };
 
 export default function RootLayout() {
-    const { token } = useAuthStore();
+    const { token, loadStoredAuth } = useAuthStore(); //
     const router = useRouter();
-    const pathname = usePathname(); // 获取当前路径字符串
+    const pathname = usePathname();
+    const navigationState = useRootNavigationState();
 
+    const [isMounted, setIsMounted] = useState(false);
+    const [isAuthReady, setIsAuthReady] = useState(false); // 用于标记本地状态是否恢复完成
+
+    // 1. 处理组件挂载状态
     useEffect(() => {
-        // 判断是否在登录页：路径为 '/' 或空
+        setIsMounted(true);
+    }, []);
+
+    // 2. 【核心修复】初始化时调用 loadStoredAuth 恢复数据
+    useEffect(() => {
+        const initAuth = async () => {
+            try {
+                await loadStoredAuth(); // 确保从异步存储中读到 token
+            } catch (e) {
+                console.error("恢复登录状态失败", e);
+            } finally {
+                setIsAuthReady(true); // 无论成功失败，恢复流程都算结束了
+            }
+        };
+        initAuth();
+    }, []);
+
+    // 3. 路由拦截逻辑
+    useEffect(() => {
+        // 必须同时满足：组件已挂载、导航器就绪、本地登录态已恢复
+        if (!isMounted || !navigationState?.key || !isAuthReady) return;
+
         const isLoginPage = pathname === '/';
 
-        if (!token && !isLoginPage) {
-            // 未登录且不在登录页 -> 踢回登录页
-            router.replace('/');
-        } else if (token && isLoginPage) {
-            // 已登录但在登录页 -> 自动进主页
-            router.replace('/home');
-        }
-    }, [token, pathname]);
+        // 使用 setTimeout 确保在渲染周期后跳转，避免 Expo Router 报错
+        const timeout = setTimeout(() => {
+            if (!token && !isLoginPage) {
+                // 确定没登录且不在登录页 -> 强制去登录
+                router.replace('/');
+            } else if (token && isLoginPage) {
+                // 确定已登录但在登录页 -> 自动进主页
+                router.replace('/home');
+            }
+        }, 0);
+
+        return () => clearTimeout(timeout);
+    }, [token, pathname, isMounted, navigationState?.key, isAuthReady]);
+
+    // 4. 加载状态展示：防止用户在恢复数据时看到闪现的登录页
+    if (!isAuthReady) {
+        return (
+            <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#fff' }}>
+                <ActivityIndicator animating={true} color={theme.colors.primary} size="large" />
+            </View>
+        );
+    }
 
     return (
         <PaperProvider theme={theme}>
@@ -39,10 +79,7 @@ export default function RootLayout() {
                 headerTintColor: '#fff',
                 headerTitleStyle: { fontWeight: 'bold' }
             }}>
-                {/* 登录页隐藏 Header */}
                 <Stack.Screen name="index" options={{ headerShown: false }} />
-
-                {/* 其他页面配置标题 */}
                 <Stack.Screen name="home" options={{ title: '南航图书系统' }} />
                 <Stack.Screen name="search" options={{ title: '图书检索' }} />
                 <Stack.Screen name="bookDetail" options={{ title: '图书详情' }} />

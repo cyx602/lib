@@ -5,44 +5,50 @@ import { useLocalSearchParams } from 'expo-router';
 import api from '../src/api/axios';
 
 export default function BookDetailScreen() {
-    const { id } = useLocalSearchParams();
+    const { id } = useLocalSearchParams(); // 这里获取的是 id
     const [book, setBook] = useState<any>(null);
     const [reviews, setReviews] = useState<any[]>([]);
     const [loading, setLoading] = useState(false);
 
-    useEffect(() => {
-        // 关键修复：确保 id 存在才发送请求，并增加 catch 捕获异常
-        if (id) {
-            // 1. 获取图书详情
-            api.get(`/api/books/${id}`)
-                .then(res => setBook(res.data))
-                .catch(err => {
-                    console.error("加载图书详情失败:", err);
-                    Alert.alert("错误", "无法加载图书信息");
-                });
+    // 封装刷新数据的逻辑
+    const fetchBookInfo = async () => {
+        if (!id) return;
+        try {
+            const res = await api.get(`/api/books/${id}`);
+            setBook(res.data);
+        } catch (err) {
+            console.error("加载图书详情失败:", err);
+            Alert.alert("错误", "无法加载图书信息");
+        }
+    };
 
-            // 2. 获取图书评价 (即便报错也不影响主页面显示)
+    useEffect(() => {
+        if (id) {
+            fetchBookInfo(); // 初次加载
+
             api.get(`/api/reviews/book/${id}`)
                 .then(res => setReviews(res.data))
                 .catch(err => {
-                    console.warn("加载评价失败（可能是后端表尚未创建）:", err.message);
-                    // 评价加载失败时不弹窗提示，避免干扰用户
+                    console.warn("加载评价失败:", err.message);
                 });
         }
     }, [id]);
 
+    // 统一处理借阅和预约逻辑
     const handleAction = async (action: 'borrow' | 'reserve') => {
         setLoading(true);
         try {
+            // 使用 id 而不是 bookId
             const url = action === 'borrow' ? `/api/borrow/${id}` : `/api/reservations/${id}`;
             await api.post(url);
-            Alert.alert('成功', action === 'borrow' ? '借阅成功！请在30天内归还。' : '预约成功！到书后将通知您。');
 
-            // 动作成功后刷新页面数据（更新库存状态）
-            const res = await api.get(`/api/books/${id}`);
-            setBook(res.data);
-        } catch (e: any) {
-            // 获取后端抛出的具体错误信息
+            Alert.alert(
+                '成功',
+                action === 'borrow' ? '借阅成功！请在30天内归还。' : '预约成功！到书后将通知您。',
+                [{ text: '确定', onPress: () => fetchBookInfo() }] // 成功后刷新数据
+            );
+
+        } catch (e: any) { // 修复：指定 error 类型为 any
             const errorMsg = e.response?.data?.error || e.message || '操作失败';
             Alert.alert('提示', errorMsg);
         } finally {
@@ -78,7 +84,6 @@ export default function BookDetailScreen() {
                 </Card.Content>
 
                 <Card.Actions style={styles.actions}>
-                    {/* 借阅按钮：深蓝色背景 */}
                     <Button
                         mode="contained"
                         onPress={() => handleAction('borrow')}
@@ -88,7 +93,6 @@ export default function BookDetailScreen() {
                         立即借阅
                     </Button>
 
-                    {/* 预约按钮：深蓝色边框 */}
                     <Button
                         mode="outlined"
                         onPress={() => handleAction('reserve')}
