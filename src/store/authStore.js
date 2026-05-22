@@ -23,11 +23,20 @@ const useAuthStore = create((set) => ({
     }
   },
 
-  logout: async () => {
-    await AsyncStorage.removeItem('token');
-    await AsyncStorage.removeItem('userInfo');
-    set({ token: null, userInfo: null });
-  },
+    logout: async () => {
+        try {
+            // 1. 清空本地磁盘持久化缓存
+            await AsyncStorage.removeItem('token');
+            await AsyncStorage.removeItem('userInfo');
+
+            // 2. 核心：清空内存状态机，触发全局 _layout.tsx 的响应式监听
+            set({ token: null, userInfo: null });
+
+            console.log("用户已成功安全登出，本地安全上下文已销毁。");
+        } catch (error) {
+            console.error("登出过程中擦除本地缓存失败:", error);
+        }
+    },
 
   loadStoredAuth: async () => {
     const token = await AsyncStorage.getItem('token');

@@ -1,74 +1,91 @@
 import React, { useEffect, useState } from 'react';
-import { FlatList, View, StyleSheet, RefreshControl } from 'react-native';
-import { Card, Title, Paragraph, Badge, Text, List } from 'react-native-paper';
+import { FlatList, View, StyleSheet, RefreshControl, Alert } from 'react-native';
+import { Card, Title, Paragraph, Badge, Text, List, IconButton, Button, ActivityIndicator } from 'react-native-paper';
+import { useRouter } from 'expo-router';
 import api from '../src/api/axios';
 
 export default function ReservationScreen() {
+    const router = useRouter();
     const [reservations, setReservations] = useState<any[]>([]);
+    const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
 
-    // 获取我的预约列表
     const fetchReservations = async () => {
         try {
             const res = await api.get('/api/reservations/my');
             setReservations(res.data);
         } catch (e) {
             console.error('获取预约列表失败', e);
+        } finally {
+            setLoading(false);
+            setRefreshing(false);
         }
     };
 
-    const onRefresh = async () => {
+    const onRefresh = () => {
         setRefreshing(true);
-        await fetchReservations();
-        setRefreshing(false);
+        fetchReservations();
     };
 
-    useEffect(() => {
-        fetchReservations();
-    }, []);
+    useEffect(() => { fetchReservations(); }, []);
 
-    // 根据状态显示不同的颜色
-    const getStatusColor = (status: string) => {
+    // 状态徽章汉化与颜色映射
+    const renderStatusBadge = (status: string) => {
         switch (status) {
-            case '到书通知': return '#4CAF50'; // 绿色
-            case '预约中': return '#2196F3';   // 蓝色
-            case '已取消': return '#9E9E9E';   // 灰色
-            case '已借阅': return '#9C27B0';   // 紫色
-            default: return '#000';
+            case '到书通知':
+                return <Badge style={{ backgroundColor: '#4CAF50', alignSelf: 'center' }}>有书啦·速领</Badge>;
+            case '预约中':
+                return <Badge style={{ backgroundColor: '#2196F3', alignSelf: 'center' }}>排队等候中</Badge>;
+            case '已取消':
+                return <Badge style={{ backgroundColor: '#9E9E9E', alignSelf: 'center' }}>已取消</Badge>;
+            case '已借阅':
+                return <Badge style={{ backgroundColor: '#9C27B0', alignSelf: 'center' }}>已成功取书</Badge>;
+            default:
+                return <Badge style={{ backgroundColor: '#000', alignSelf: 'center' }}>{status}</Badge>;
         }
     };
+
+    if (loading) {
+        return (
+            <View style={styles.center}>
+                <ActivityIndicator color="#0d47a1" size="large" />
+            </View>
+        );
+    }
 
     return (
         <View style={styles.container}>
             <FlatList
                 data={reservations}
                 keyExtractor={(item) => item.id.toString()}
+                contentContainerStyle={styles.list}
                 refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
-                ListEmptyComponent={<Text style={styles.empty}>暂无预约记录</Text>}
+                ListEmptyComponent={
+                    <View style={styles.emptyContainer}>
+                        <IconButton icon="book-clock-outline" size={60} iconColor="#ccc" />
+                        <Text style={styles.emptyText}>书架满满，当前没有任何预约排队</Text>
+                    </View>
+                }
                 renderItem={({ item }) => (
-                    <Card style={styles.card}>
+                    <Card style={[styles.card, { borderTopColor: item.status === '到书通知' ? '#4CAF50' : '#2196F3' }]}>
                         <Card.Content>
                             <View style={styles.header}>
-                                <Title style={styles.bookTitle}>{item.book.title}</Title>
-                                <Badge
-                                    style={[styles.badge, { backgroundColor: getStatusColor(item.status) }]}
-                                >
-                                    {item.status}
-                                </Badge>
+                                <Title style={styles.bookTitle} numberOfLines={1}>
+                                    《{item.book?.title || '未知书名'}》
+                                </Title>
+                                {renderStatusBadge(item.status)}
                             </View>
 
-                            <Divider style={styles.divider} />
-
                             <List.Item
-                                title="预约时间"
-                                description={new Date(item.reserveDate).toLocaleString()}
-                                left={p => <List.Icon {...p} icon="calendar-clock" />}
+                                title="预约发起时间"
+                                description={item.reserveDate ? new Date(item.reserveDate).toLocaleString() : '暂无数据'}
+                                left={p => <List.Icon {...p} icon="clock-outline" color="#666" />}
                                 style={styles.listItem}
                             />
 
                             {item.notifyDate && (
                                 <List.Item
-                                    title="到书提醒时间"
+                                    title="图书到馆留书时间"
                                     description={new Date(item.notifyDate).toLocaleString()}
                                     left={p => <List.Icon {...p} icon="bell-ring" color="#FF9800" />}
                                     style={styles.listItem}
@@ -76,9 +93,20 @@ export default function ReservationScreen() {
                             )}
 
                             {item.status === '到书通知' && (
-                                <Paragraph style={styles.tips}>
-                                    提示：图书已到馆，请在3天内前往图书馆借阅。
-                                </Paragraph>
+                                <View style={styles.actionBlock}>
+                                    <Paragraph style={styles.tips}>
+                                        💡 提示：该书已为您保留，请在3天内点击右侧前往借阅。
+                                    </Paragraph>
+                                    <Button
+                                        mode="contained"
+                                        buttonColor="#4CAF50"
+                                        style={styles.goBtn}
+                                        labelStyle={{ fontSize: 12 }}
+                                        onPress={() => router.push({ pathname: '/bookDetail', params: { id: item.book?.id } })}
+                                    >
+                                        去借阅
+                                    </Button>
+                                </View>
                             )}
                         </Card.Content>
                     </Card>
@@ -89,15 +117,23 @@ export default function ReservationScreen() {
 }
 
 const styles = StyleSheet.create({
-    container: { flex: 1, backgroundColor: '#f5f5f5', padding: 10 },
-    card: { marginBottom: 12, elevation: 3 },
-    header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-    bookTitle: { flex: 1, marginRight: 10 },
-    badge: { color: '#fff', paddingHorizontal: 8 },
-    divider: { marginVertical: 8 },
-    listItem: { paddingVertical: 0, paddingLeft: 0 },
-    tips: { marginTop: 10, color: '#FF5722', fontSize: 12, fontStyle: 'italic' },
-    empty: { textAlign: 'center', marginTop: 50, color: '#999' }
+    container: { flex: 1, backgroundColor: '#f5f7fa' },
+    center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+    list: { padding: 12, paddingBottom: 30 },
+    card: { marginBottom: 12, elevation: 3, backgroundColor: '#fff', borderTopWidth: 3, borderRadius: 8 },
+    header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 },
+    bookTitle: { flex: 1, fontSize: 16, color: '#0d47a1', fontWeight: 'bold' },
+    listItem: { paddingVertical: 4, paddingLeft: 0 },
+    actionBlock: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: '#edf7ed',
+        padding: 8,
+        borderRadius: 6,
+        marginTop: 10
+    },
+    tips: { flex: 1, color: '#1e4620', fontSize: 11, lineHeight: 16, paddingRight: 6 },
+    goBtn: { borderRadius: 4, height: 36, justifyContent: 'center' },
+    emptyContainer: { alignItems: 'center', marginTop: 80 },
+    emptyText: { color: '#999', fontSize: 14, marginTop: 10 }
 });
-
-import { Divider } from 'react-native-paper'; // 补充引入

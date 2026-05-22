@@ -1,14 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import { ScrollView, View, StyleSheet, Alert } from 'react-native';
-import { Title, Paragraph, Button, Divider, List, Text, Card } from 'react-native-paper';
+import { Title, Paragraph, Button, Divider, List, Text, Card, ActivityIndicator } from 'react-native-paper';
 import { useLocalSearchParams } from 'expo-router';
 import api from '../src/api/axios';
 
 export default function BookDetailScreen() {
-    const { id } = useLocalSearchParams(); // 这里获取的是 id
+    const { id } = useLocalSearchParams();
     const [book, setBook] = useState<any>(null);
     const [reviews, setReviews] = useState<any[]>([]);
     const [loading, setLoading] = useState(false);
+    const [pageLoading, setPageLoading] = useState(true);
 
     // 封装刷新数据的逻辑
     const fetchBookInfo = async () => {
@@ -19,12 +20,14 @@ export default function BookDetailScreen() {
         } catch (err) {
             console.error("加载图书详情失败:", err);
             Alert.alert("错误", "无法加载图书信息");
+        } finally {
+            setPageLoading(false);
         }
     };
 
     useEffect(() => {
         if (id) {
-            fetchBookInfo(); // 初次加载
+            fetchBookInfo();
 
             api.get(`/api/reviews/book/${id}`)
                 .then(res => setReviews(res.data))
@@ -38,28 +41,28 @@ export default function BookDetailScreen() {
     const handleAction = async (action: 'borrow' | 'reserve') => {
         setLoading(true);
         try {
-            // 使用 id 而不是 bookId
-            const url = action === 'borrow' ? `/api/borrow/${id}` : `/api/reservations/${id}`;
-            await api.post(url);
-
-            Alert.alert(
-                '成功',
-                action === 'borrow' ? '借阅成功！请在30天内归还。' : '预约成功！到书后将通知您。',
-                [{ text: '确定', onPress: () => fetchBookInfo() }] // 成功后刷新数据
-            );
-
-        } catch (e: any) { // 修复：指定 error 类型为 any
-            const errorMsg = e.response?.data?.error || e.message || '操作失败';
-            Alert.alert('提示', errorMsg);
+            if (action === 'borrow') {
+                await api.post(`/api/borrow/${id}`);
+                Alert.alert('借阅成功', '图书借阅成功！请在30天内按时归还。');
+            } else {
+                // 🚀 对应后端的预约路由：POST /api/reservations/{bookId}
+                await api.post(`/api/reservations/${id}`);
+                Alert.alert('预约成功', '已为您自动进入排队序列。一旦有同学归还，您将收到书到馆通知！');
+            }
+            // 重新拉取最新的图书库存状态
+            fetchBookInfo();
+        } catch (e: any) {
+            const errorMsg = e.response?.data || '当前无法完成操作，请稍后再试';
+            Alert.alert('操作受阻', errorMsg);
         } finally {
             setLoading(false);
         }
     };
 
-    if (!book) {
+    if (pageLoading || !book) {
         return (
             <View style={styles.loadingContainer}>
-                <Text>正在加载图书详情...</Text>
+                <ActivityIndicator color="#0d47a1" size="large" />
             </View>
         );
     }
@@ -70,50 +73,71 @@ export default function BookDetailScreen() {
                 <Card.Content>
                     <Title style={styles.bookTitle}>{book.title}</Title>
                     <Paragraph style={styles.authorText}>作者：{book.author}</Paragraph>
-                    <Paragraph>ISBN：{book.isbn}</Paragraph>
-                    <Paragraph>分类：{book.category}</Paragraph>
+                    <Paragraph style={{ color: '#777' }}>分类：{book.category} | ISBN：{book.isbn}</Paragraph>
 
                     <Divider style={styles.divider} />
 
                     <View style={styles.row}>
-                        <Text style={styles.infoLabel}>馆藏总量: {book.total}</Text>
-                        <Text style={[styles.infoLabel, { color: book.available > 0 ? '#2e7d32' : '#d32f2f' }]}>
-                            当前可借: {book.available}
+                        <Text style={styles.infoLabel}>馆藏总数：</Text>
+                        <Text>{book.total} 册</Text>
+                    </View>
+                    <View style={styles.row}>
+                        <Text style={styles.infoLabel}>当前剩余可借：</Text>
+                        <Text style={{ fontWeight: 'bold', color: book.available > 0 ? '#4CAF50' : '#F44336' }}>
+                            {book.available} 册
                         </Text>
                     </View>
                 </Card.Content>
 
+                {/* 🚀 智能判断剩余库存模型，绑定动态业务链路 */}
                 <Card.Actions style={styles.actions}>
-                    <Button
-                        mode="contained"
-                        onPress={() => handleAction('borrow')}
-                        disabled={book.available <= 0 || loading}
-                        style={[styles.btn, { backgroundColor: book.available > 0 ? '#0d47a1' : '#ccc' }]}
-                    >
-                        立即借阅
-                    </Button>
-
-                    <Button
-                        mode="outlined"
-                        onPress={() => handleAction('reserve')}
-                        disabled={book.available > 0 || loading}
-                        style={styles.btn}
-                        textColor="#0d47a1"
-                    >
-                        预约图书
-                    </Button>
+                    {book.available > 0 ? (
+                        // 场景 A：图书有剩余，允许直接借阅
+                        <Button
+                            mode="contained"
+                            loading={loading}
+                            disabled={loading}
+                            onPress={() => handleAction('borrow')}
+                            style={styles.btn}
+                            buttonColor="#0d47a1"
+                        >
+                            立即借阅
+                        </Button>
+                    ) : (
+                        // 场景 B：图书被借光，智能激活预约模块排队
+                        <View style={{ flex: 1, flexDirection: 'row', justifyContent: 'space-around' }}>
+                            <Button
+                                mode="outlined"
+                                disabled={true}
+                                style={[styles.btn, { borderColor: '#ccc' }]}
+                                textColor="#999"
+                            >
+                                暂无库存
+                            </Button>
+                            <Button
+                                mode="contained"
+                                loading={loading}
+                                disabled={loading}
+                                onPress={() => handleAction('reserve')}
+                                style={styles.btn}
+                                buttonColor="#FF9800"
+                            >
+                                预约排队
+                            </Button>
+                        </View>
+                    )}
                 </Card.Actions>
             </Card>
 
+            {/* 历史书评展示区域 */}
             <View style={styles.reviewSection}>
-                <Title style={styles.sectionTitle}>读者评价 ({reviews.length})</Title>
-                <Divider style={styles.smallDivider} />
-
+                <Title style={styles.sectionTitle}>💬 同学们的评价 ({reviews.length})</Title>
+                <Divider style={{ marginBottom: 10 }} />
                 {reviews.length > 0 ? (
                     reviews.map((r: any) => (
                         <List.Item
                             key={r.id}
-                            title={`${'⭐'.repeat(r.rating)}`}
+                            title={'⭐'.repeat(r.rating || 5)}
                             description={r.content}
                             titleStyle={{ color: '#0d47a1' }}
                             style={styles.reviewItem}
@@ -139,8 +163,7 @@ const styles = StyleSheet.create({
     actions: { padding: 10, justifyContent: 'space-around' },
     btn: { flex: 1, marginHorizontal: 5, borderRadius: 8 },
     reviewSection: { paddingHorizontal: 20, paddingBottom: 30 },
-    sectionTitle: { fontSize: 18, color: '#333', marginTop: 10 },
-    smallDivider: { marginBottom: 10 },
-    reviewItem: { backgroundColor: '#fff', borderRadius: 8, marginBottom: 8, elevation: 1 },
-    noReview: { textAlign: 'center', color: '#999', marginTop: 20 },
+    sectionTitle: { fontSize: 18, color: '#333', marginTop: 10, fontWeight: 'bold' },
+    reviewItem: { backgroundColor: '#fff', marginBottom: 8, borderRadius: 8, elevation: 1 },
+    noReview: { textAlign: 'center', color: '#999', marginVertical: 20, fontStyle: 'italic' }
 });
